@@ -29,6 +29,7 @@ type App struct {
 	fileMgr    *filemanager.Manager
 	serverCfg  *serverconfig.Config
 	scheduler  *scheduler.Scheduler
+	sendState  *SendState
 	server     *tftp.Server
 	scanTicker *time.Ticker
 	ctx        context.Context
@@ -51,6 +52,7 @@ func New(cfg *config.Config) (*App, error) {
 	}
 
 	a.serverCfg = serverconfig.New(cfg.Servers, cfg.SchedulePolicy)
+	a.sendState = NewSendState(filepath.Join(cfg.LogPath, "send_state.json"))
 	a.fileMgr = filemanager.New(5, a.onFileReadyToSend)
 	a.scheduler = scheduler.New(
 		a.serverCfg,
@@ -113,6 +115,10 @@ func (a *App) Start() error {
 		a.logger.Infof("Server: %s (%s:%d, priority=%d)", s.Name, s.Address, s.Port, s.Priority)
 	}
 	a.logger.Infof("Schedule policy: %s", a.config.SchedulePolicy)
+
+	if len(a.sendState.States) > 0 {
+		a.logger.Infof("Loaded send state: %d file(s) with pending sends", len(a.sendState.States))
+	}
 
 	a.scanTicker = time.NewTicker(a.config.ScanInterval)
 	go a.scanLoop()
@@ -184,6 +190,13 @@ func (a *App) handleSend(filePath string, server serverconfig.Server) {
 	a.sendSem <- struct{}{}
 	defer func() { <-a.sendSem }()
 
+	// Check if already sent to this server (survives restart)
+	if a.sendState.IsCompleted(filePath, server.Name) {
+		a.logger.Infof("Already sent %s to %s, skipping", filepath.Base(filePath), server.Name)
+		a.scheduler.NotifyCompleted(filePath, server.Name)
+		return
+	}
+
 	if !a.fileMgr.MarkSending(filePath) {
 		a.scheduler.NotifyFailed(filePath, server.Name, "file locked")
 		return
@@ -220,12 +233,14 @@ func (a *App) handleSend(filePath string, server serverconfig.Server) {
 		return
 	}
 	a.logger.Infof("Sent %s to %s (%d bytes)", filepath.Base(filePath), server.Name, n)
+	a.sendState.MarkCompleted(filePath, server.Name)
 	a.fileMgr.MarkIdle(filePath)
 	a.scheduler.NotifyCompleted(filePath, server.Name)
 }
 
 func (a *App) onAllSucceeded(filePath string) {
 	a.logger.Infof("All servers succeeded for: %s", filePath)
+	a.sendState.RemoveFile(filePath)
 	a.backupOrDelete(filePath)
 }
 
