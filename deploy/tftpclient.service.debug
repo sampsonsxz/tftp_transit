@@ -1,0 +1,15 @@
+[Unit]
+Description=TFTP Client (Debug Mode)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/tftpclient
+ExecStart=/opt/tftpclient/tftpclient -config /opt/tftpclient/config.yaml -debug
+Restart=no
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=tftpclient-debug
+
+[Install]
+WantedBy=multi-user.target
