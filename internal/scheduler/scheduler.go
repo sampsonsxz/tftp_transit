@@ -15,6 +15,13 @@ type SendTask struct {
 	FailedServers    map[string]bool
 }
 
+// SendResult contains the outcome of a file send task across all servers.
+type SendResult struct {
+	FilePath  string
+	Succeeded []string // server names that received the file
+	Failed    []string // server names that failed
+}
+
 // Scheduler manages a queue of file send tasks and dispatches them
 // according to the configured scheduling policy.
 type Scheduler struct {
@@ -25,7 +32,8 @@ type Scheduler struct {
 	sendingFiles   map[string]bool
 	roundRobinIdx  int
 	onSendRequest  func(filePath string, server serverconfig.Server)
-	onAllCompleted func(filePath string)
+	onAllSucceeded func(filePath string)                           // all servers received OK
+	onPartialDone  func(filePath string, succeeded, failed []string) // some OK, some failed
 	onAllFailed    func(filePath string, reason string)
 }
 
@@ -33,16 +41,18 @@ type Scheduler struct {
 func New(
 	sc *serverconfig.Config,
 	onRequest func(string, serverconfig.Server),
-	onComplete func(string),
-	onFailed func(string, string),
+	onAllSucceeded func(string),
+	onPartialDone func(string, []string, []string),
+	onAllFailed func(string, string),
 ) *Scheduler {
 	return &Scheduler{
 		serverCfg:      sc,
 		active:         make(map[string]*SendTask),
 		sendingFiles:   make(map[string]bool),
 		onSendRequest:  onRequest,
-		onAllCompleted: onComplete,
-		onAllFailed:    onFailed,
+		onAllSucceeded: onAllSucceeded,
+		onPartialDone:  onPartialDone,
+		onAllFailed:    onAllFailed,
 	}
 }
 
@@ -51,7 +61,6 @@ func (s *Scheduler) EnqueueFile(filePath string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Deduplicate: skip if already queued or active.
 	for _, t := range s.queue {
 		if t.FilePath == filePath {
 			return
@@ -81,8 +90,6 @@ func (s *Scheduler) EnqueueFile(filePath string) {
 }
 
 // NotifyCompleted marks a server as completed for a given file.
-// If all servers are done, the onAllCompleted callback fires.
-// For priority_first policy, it triggers the next pending server.
 func (s *Scheduler) NotifyCompleted(filePath, serverName string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -94,11 +101,7 @@ func (s *Scheduler) NotifyCompleted(filePath, serverName string) {
 	task.CompletedServers[serverName] = true
 
 	if s.allServersDone(task) {
-		delete(s.active, filePath)
-		delete(s.sendingFiles, filePath)
-		if s.onAllCompleted != nil {
-			s.onAllCompleted(filePath)
-		}
+		s.finishTask(task)
 		return
 	}
 
@@ -110,8 +113,6 @@ func (s *Scheduler) NotifyCompleted(filePath, serverName string) {
 }
 
 // NotifyFailed marks a server as failed for a given file.
-// If all servers are done (completed or failed), the appropriate callback fires.
-// For priority_first policy, it triggers the next pending server.
 func (s *Scheduler) NotifyFailed(filePath, serverName, reason string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -123,15 +124,7 @@ func (s *Scheduler) NotifyFailed(filePath, serverName, reason string) {
 	task.FailedServers[serverName] = true
 
 	if s.allServersDone(task) {
-		delete(s.active, filePath)
-		delete(s.sendingFiles, filePath)
-		if len(task.CompletedServers) > 0 {
-			if s.onAllCompleted != nil {
-				s.onAllCompleted(filePath)
-			}
-		} else if s.onAllFailed != nil {
-			s.onAllFailed(filePath, reason)
-		}
+		s.finishTask(task)
 		return
 	}
 
@@ -185,6 +178,40 @@ func (s *Scheduler) SendingFiles() map[string]bool {
 		result[k] = v
 	}
 	return result
+}
+
+// finishTask handles task completion: determines success/partial/failed
+// and calls the appropriate callback.
+func (s *Scheduler) finishTask(task *SendTask) {
+	filePath := task.FilePath
+	delete(s.active, filePath)
+	delete(s.sendingFiles, filePath)
+
+	succeeded := make([]string, 0, len(task.CompletedServers))
+	failed := make([]string, 0, len(task.FailedServers))
+	for name := range task.CompletedServers {
+		succeeded = append(succeeded, name)
+	}
+	for name := range task.FailedServers {
+		failed = append(failed, name)
+	}
+
+	if len(failed) == 0 {
+		// All servers received successfully
+		if s.onAllSucceeded != nil {
+			s.onAllSucceeded(filePath)
+		}
+	} else if len(succeeded) > 0 {
+		// Partial success: some OK, some failed
+		if s.onPartialDone != nil {
+			s.onPartialDone(filePath, succeeded, failed)
+		}
+	} else {
+		// All failed
+		if s.onAllFailed != nil {
+			s.onAllFailed(filePath, "all servers failed")
+		}
+	}
 }
 
 // processQueue dispatches send requests according to the scheduling policy.

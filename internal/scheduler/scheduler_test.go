@@ -28,6 +28,7 @@ func TestEnqueueBroadcast(t *testing.T) {
 			mu.Unlock()
 		},
 		func(string) {},
+		func(string, []string, []string) {},
 		func(string, string) {},
 	)
 	s.EnqueueFile("/a.dat")
@@ -53,6 +54,7 @@ func TestEnqueuePriorityFirst(t *testing.T) {
 			mu.Unlock()
 		},
 		func(string) {},
+		func(string, []string, []string) {},
 		func(string, string) {},
 	)
 	s.EnqueueFile("/a.dat")
@@ -78,6 +80,7 @@ func TestEnqueueRoundRobin(t *testing.T) {
 			mu.Unlock()
 		},
 		func(string) {},
+		func(string, []string, []string) {},
 		func(string, string) {},
 	)
 	s.EnqueueFile("/a.dat")
@@ -88,38 +91,76 @@ func TestEnqueueRoundRobin(t *testing.T) {
 	mu.Unlock()
 }
 
-func TestNotifyCompleted(t *testing.T) {
+func TestAllSucceeded(t *testing.T) {
 	servers := []config.ServerEntry{
 		{Name: "s1", Address: "10.0.0.1", Port: 69, Enabled: true, Priority: 1},
+		{Name: "s2", Address: "10.0.0.2", Port: 69, Enabled: true, Priority: 2},
 	}
 	sc := makeConfig("broadcast", servers)
-	var completed bool
+	var allOK bool
 	s := New(sc,
 		func(string, serverconfig.Server) {},
-		func(string) { completed = true },
+		func(string) { allOK = true },
+		func(string, []string, []string) {},
 		func(string, string) {},
 	)
 	s.EnqueueFile("/a.dat")
 	s.NotifyCompleted("/a.dat", "s1")
-	if !completed {
-		t.Error("should trigger onAllCompleted when all servers done")
+	s.NotifyCompleted("/a.dat", "s2")
+	if !allOK {
+		t.Error("should trigger onAllSucceeded when all servers completed")
 	}
 }
 
-func TestNotifyFailed(t *testing.T) {
+func TestPartialCompleted(t *testing.T) {
 	servers := []config.ServerEntry{
 		{Name: "s1", Address: "10.0.0.1", Port: 69, Enabled: true, Priority: 1},
+		{Name: "s2", Address: "10.0.0.2", Port: 69, Enabled: true, Priority: 2},
 	}
 	sc := makeConfig("broadcast", servers)
-	var failed bool
+	var partial bool
+	var succeeded, failed []string
 	s := New(sc,
 		func(string, serverconfig.Server) {},
 		func(string) {},
-		func(string, string) { failed = true },
+		func(fp string, ok []string, ko []string) {
+			partial = true
+			succeeded = ok
+			failed = ko
+		},
+		func(string, string) {},
+	)
+	s.EnqueueFile("/a.dat")
+	s.NotifyCompleted("/a.dat", "s1")
+	s.NotifyFailed("/a.dat", "s2", "timeout")
+	if !partial {
+		t.Error("should trigger onPartialDone")
+	}
+	if len(succeeded) != 1 || succeeded[0] != "s1" {
+		t.Errorf("succeeded = %v, want [s1]", succeeded)
+	}
+	if len(failed) != 1 || failed[0] != "s2" {
+		t.Errorf("failed = %v, want [s2]", failed)
+	}
+}
+
+func TestAllFailed(t *testing.T) {
+	servers := []config.ServerEntry{
+		{Name: "s1", Address: "10.0.0.1", Port: 69, Enabled: true, Priority: 1},
+		{Name: "s2", Address: "10.0.0.2", Port: 69, Enabled: true, Priority: 2},
+	}
+	sc := makeConfig("broadcast", servers)
+	var allFailed bool
+	s := New(sc,
+		func(string, serverconfig.Server) {},
+		func(string) {},
+		func(string, []string, []string) {},
+		func(string, string) { allFailed = true },
 	)
 	s.EnqueueFile("/a.dat")
 	s.NotifyFailed("/a.dat", "s1", "timeout")
-	if !failed {
+	s.NotifyFailed("/a.dat", "s2", "timeout")
+	if !allFailed {
 		t.Error("should trigger onAllFailed when all servers failed")
 	}
 }
@@ -132,6 +173,7 @@ func TestCancelFile(t *testing.T) {
 	s := New(sc,
 		func(string, serverconfig.Server) {},
 		func(string) {},
+		func(string, []string, []string) {},
 		func(string, string) {},
 	)
 	s.EnqueueFile("/a.dat")
@@ -150,6 +192,7 @@ func TestDuplicateEnqueue(t *testing.T) {
 	s := New(sc,
 		func(string, serverconfig.Server) { count++ },
 		func(string) {},
+		func(string, []string, []string) {},
 		func(string, string) {},
 	)
 	s.EnqueueFile("/a.dat")

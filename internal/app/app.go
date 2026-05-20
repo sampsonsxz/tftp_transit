@@ -55,8 +55,9 @@ func New(cfg *config.Config) (*App, error) {
 	a.scheduler = scheduler.New(
 		a.serverCfg,
 		a.onSendRequest,
-		a.onAllServersCompleted,
-		a.onAllServersFailed,
+		a.onAllSucceeded,
+		a.onPartialCompleted,
+		a.onAllFailed,
 	)
 
 	if err := a.initTFTPServer(); err != nil {
@@ -223,13 +224,18 @@ func (a *App) handleSend(filePath string, server serverconfig.Server) {
 	a.scheduler.NotifyCompleted(filePath, server.Name)
 }
 
-func (a *App) onAllServersCompleted(filePath string) {
-	a.logger.Infof("All servers completed for: %s", filePath)
+func (a *App) onAllSucceeded(filePath string) {
+	a.logger.Infof("All servers succeeded for: %s", filePath)
 	a.backupOrDelete(filePath)
 }
 
-func (a *App) onAllServersFailed(filePath string, reason string) {
-	a.logger.Warnf("All servers failed for %s: %s", filePath, reason)
+func (a *App) onPartialCompleted(filePath string, succeeded, failed []string) {
+	a.logger.Warnf("Partial send for %s: succeeded=%v, failed=%v - file kept for retry",
+		filePath, succeeded, failed)
+}
+
+func (a *App) onAllFailed(filePath string, reason string) {
+	a.logger.Warnf("All servers failed for %s: %s - file kept for retry", filePath, reason)
 }
 
 func (a *App) readHandler(filename string, rf io.ReaderFrom) error {
