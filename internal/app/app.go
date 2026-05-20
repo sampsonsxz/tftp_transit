@@ -34,7 +34,6 @@ type App struct {
 	ctx        context.Context
 	cancel     context.CancelFunc
 	sendSem    chan struct{}
-	recvSem    chan struct{}
 }
 
 // New creates a new App instance from the given configuration.
@@ -45,7 +44,6 @@ func New(cfg *config.Config) (*App, error) {
 		ctx:     ctx,
 		cancel:  cancel,
 		sendSem: make(chan struct{}, cfg.MaxSendSessions),
-		recvSem: make(chan struct{}, cfg.MaxReceiveSessions),
 	}
 
 	if err := a.initLogger(); err != nil {
@@ -107,8 +105,7 @@ func (a *App) Start() error {
 	a.logger.Info("Starting TFTP client")
 	a.logger.Infof("Local port: %d", a.config.LocalPort)
 	a.logger.Infof("COMTRADE path: %s", a.config.ComtradePath)
-	a.logger.Infof("Max send sessions: %d, Max receive sessions: %d",
-		a.config.MaxSendSessions, a.config.MaxReceiveSessions)
+	a.logger.Infof("Max send sessions: %d", a.config.MaxSendSessions)
 
 	servers := a.serverCfg.EnabledServers()
 	for _, s := range servers {
@@ -244,9 +241,6 @@ func (a *App) writeHandler(filename string, wt io.WriterTo) error {
 	if strings.Contains(filename, "..") || strings.Contains(filename, "/") || strings.Contains(filename, "\\") {
 		return fmt.Errorf("invalid filename: %s", filename)
 	}
-
-	a.recvSem <- struct{}{}
-	defer func() { <-a.recvSem }()
 
 	filePath := filepath.Join(a.config.ComtradePath, filename)
 	if !a.fileMgr.MarkReceiving(filePath) {
