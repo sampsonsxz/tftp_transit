@@ -1,0 +1,34 @@
+# 编译输出
+/build/
+/tftpclient
+*.exe
+
+# 运行时产物
+*.db
+*.log
+tftp_go_deploy.tar.gz
+
+# deploy 目录中的二进制文件（保留配置和脚本）
+deploy/tftpclient
+deploy/tftpclient-linux-amd64
+deploy/tftpclient-linux-arm64
+deploy/tftpclient-linux-armv7
+deploy/tftpclient-windows-amd64.exe
+
+# Go 中间产物
+vendor/
+
+# IDE / 编辑器
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS 产物
+.DS_Store
+Thumbs.db
+
+# 测试覆盖率
+coverage.out
+coverage.html

@@ -28,7 +28,7 @@ func main() {
 		cfg.Log.FileLevel = "debug"
 	}
 
-	application, err := app.New(cfg)
+	application, err := app.New(cfg, *configPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Failed to create app: %v\n", err)
 		os.Exit(1)

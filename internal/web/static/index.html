@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TFTP Client Manager</title>
+<style>
+:root {
+  --bg: #0d1117; --surface: #161b22; --border: #30363d;
+  --text: #c9d1d9; --dim: #8b949e; --accent: #58a6ff;
+  --green: #3fb950; --red: #f85149; --yellow: #d2991d;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font: 14px/1.5 'SF Mono','Cascadia Code',monospace; background: var(--bg); color: var(--text); padding: 20px; max-width: 1100px; margin: 0 auto; }
+header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+header h1 { font-size: 18px; font-weight: 600; }
+header .uptime { color: var(--dim); font-size: 12px; }
+nav { display: flex; gap: 0; margin-bottom: 20px; border-bottom: 1px solid var(--border); }
+nav a { padding: 8px 16px; color: var(--dim); text-decoration: none; font-size: 13px; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
+nav a.active { color: var(--accent); border-bottom-color: var(--accent); }
+nav a:hover { color: var(--text); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 16px; }
+.card .label { font-size: 11px; color: var(--dim); text-transform: uppercase; margin-bottom: 4px; }
+.card .value { font-size: 28px; font-weight: 700; }
+.card .value.green { color: var(--green); }
+.card .value.blue { color: var(--accent); }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.panel-header { padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--dim); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.panel-body { padding: 0; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px 14px; font-size: 13px; border-bottom: 1px solid var(--border); }
+th { color: var(--dim); font-weight: 500; font-size: 11px; text-transform: uppercase; position: sticky; top: 0; background: var(--surface); }
+tr:hover td { background: rgba(88,166,255,0.04); }
+.tag { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; }
+.tag.rcv { background: rgba(63,185,80,0.15); color: var(--green); }
+.tag.sent { background: rgba(88,166,255,0.15); color: var(--accent); }
+.tag.ok { background: rgba(63,185,80,0.15); color: var(--green); }
+.tag.partial { background: rgba(210,153,29,0.15); color: var(--yellow); }
+.tag.fail { background: rgba(248,81,73,0.15); color: var(--red); }
+.form-row { display: flex; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 4px; }
+.form-row label { flex: 0 0 180px; font-size: 12px; color: var(--dim); }
+.form-row input, .form-row select { flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--border); padding: 6px 10px; border-radius: 4px; font: inherit; font-size: 13px; min-width: 80px; }
+.form-row input:focus { outline: none; border-color: var(--accent); }
+.btn { display: inline-flex; align-items: center; gap: 4px; padding: 6px 14px; border: 1px solid var(--border); border-radius: 4px; font: inherit; font-size: 12px; cursor: pointer; background: var(--surface); color: var(--text); }
+.btn:hover { background: var(--border); }
+.btn.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+.btn.primary:hover { background: #388bfd; }
+.btn.danger { background: #da3633; border-color: #da3633; color: #fff; }
+.pagination { display: flex; gap: 8px; align-items: center; justify-content: center; padding: 12px; }
+.pagination span { color: var(--dim); font-size: 12px; }
+.empty { text-align: center; padding: 40px; color: var(--dim); font-size: 13px; }
+.toast { position: fixed; top: 16px; right: 16px; padding: 10px 18px; border-radius: 6px; font-size: 13px; z-index: 100; animation: fadeOut 0.3s 2.5s forwards; }
+.toast.ok { background: var(--green); color: #000; }
+.toast.err { background: var(--red); color: #fff; }
+@keyframes fadeOut { to { opacity: 0; } }
+.hidden { display: none !important; }
+select { background: var(--bg); color: var(--text); border: 1px solid var(--border); padding: 6px 10px; border-radius: 4px; font: inherit; font-size: 13px; }
+.toggle { position: relative; display: inline-block; width: 40px; height: 22px; flex: none !important; min-width: auto; }
+.toggle input { opacity: 0; width: 0; height: 0; }
+.toggle .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background: var(--border); border-radius: 22px; transition: .2s; }
+.toggle .slider::before { content: ""; position: absolute; height: 16px; width: 16px; left: 3px; bottom: 3px; background: var(--text); border-radius: 50%; transition: .2s; }
+.toggle input:checked + .slider { background: var(--green); }
+.toggle input:checked + .slider::before { transform: translateX(18px); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>TFTP Client Manager</h1>
+  <span class="uptime" id="uptime">--</span>
+</header>
+
+<nav>
+  <a class="active" data-tab="dashboard">仪表盘</a>
+  <a data-tab="events">事件记录</a>
+  <a data-tab="send">手动发送</a>
+  <a data-tab="settings">设置</a>
+</nav>
+
+<section id="tab-dashboard">
+  <div class="cards" id="stats-cards">
+    <div class="card"><div class="label">今日接收</div><div class="value green" id="stat-rcv">--</div></div>
+    <div class="card"><div class="label">今日发送</div><div class="value blue" id="stat-sent">--</div></div>
+    <div class="card"><div class="label">总事件数</div><div class="value" id="stat-total">--</div></div>
+    <div class="card"><div class="label">活跃发送</div><div class="value" id="stat-active">--</div></div>
+  </div>
+  <div class="panel">
+    <div class="panel-header">最近事件 <span style="margin-left:auto;font-size:11px;color:var(--dim)" id="refresh-note">30s 自动刷新</span></div>
+    <div class="panel-body" id="recent-events"><div class="empty">加载中...</div></div>
+  </div>
+</section>
+
+<section id="tab-events" class="hidden">
+  <div class="panel">
+    <div class="panel-header">
+      类型 <select id="event-filter"><option value="">全部</option><option value="file_received">file_received</option><option value="file_sent">file_sent</option><option value="send_complete">send_complete</option></select>
+      <button class="btn" onclick="loadEvents()">查询</button>
+    </div>
+    <div class="panel-body">
+      <table><thead><tr><th>时间</th><th>类型</th><th>文件</th><th>详情</th></tr></thead><tbody id="event-tbody"></tbody></table>
+      <div class="pagination" id="event-pager"></div>
+    </div>
+  </div>
+</section>
+
+<section id="tab-send" class="hidden">
+  <div class="panel">
+    <div class="panel-header">
+      目标服务器
+      <select id="send-server"><option value="">所有启用服务器</option></select>
+      <button class="btn primary" onclick="sendFiles()" style="margin-left:auto">发送选中文件</button>
+    </div>
+    <div class="panel-body">
+      <table><thead><tr><th style="width:40px"><input type="checkbox" id="select-all" onchange="toggleAll(this)"></th><th>文件名</th><th>大小</th><th>修改时间</th></tr></thead><tbody id="file-tbody"></tbody></table>
+      <div id="send-result"></div>
+    </div>
+  </div>
+</section>
+
+<section id="tab-settings" class="hidden">
+  <div class="panel" id="settings-form"></div>
+  <div style="margin-top:12px;display:flex;gap:8px">
+    <button class="btn primary" onclick="applySettings()">应用运行中</button>
+    <button class="btn" onclick="saveSettings()">保存到文件</button>
+  </div>
+</section>
+
+<script>
+const API = '/api';
+let currentTab = 'dashboard';
+let refreshTimer = null;
+let eventPage = 0;
+
+document.querySelectorAll('nav a').forEach(a => {
+  a.addEventListener('click', () => switchTab(a.dataset.tab));
+});
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.dataset.tab === tab));
+  document.querySelectorAll('section[id^="tab-"]').forEach(s => s.classList.add('hidden'));
+  document.getElementById('tab-' + tab).classList.remove('hidden');
+  clearInterval(refreshTimer);
+  if (tab === 'dashboard') { loadDashboard(); refreshTimer = setInterval(loadDashboard, 30000); }
+  if (tab === 'events') loadEvents();
+  if (tab === 'send') loadFiles();
+  if (tab === 'settings') loadSettings();
+}
+
+async function loadDashboard() {
+  try {
+    const [status, stats, events] = await Promise.all([
+      fetch(API + '/status').then(r => r.json()),
+      fetch(API + '/events/stats').then(r => r.json()),
+      fetch(API + '/events?limit=8').then(r => r.json())
+    ]);
+    document.getElementById('uptime').textContent = '运行 ' + status.uptime;
+    document.getElementById('stat-rcv').textContent = stats.today_received || 0;
+    document.getElementById('stat-sent').textContent = stats.today_sent || 0;
+    document.getElementById('stat-total').textContent = stats.total_events || 0;
+    document.getElementById('stat-active').textContent = status.active_sends;
+    renderRecentEvents(events.events || []);
+  } catch(e) { console.error(e); }
+}
+
+function renderRecentEvents(events) {
+  const el = document.getElementById('recent-events');
+  if (!events.length) { el.innerHTML = '<div class="empty">暂无事件</div>'; return; }
+  el.innerHTML = '<table>' + events.map(e => {
+    const typeTag = e.type === 'file_received' ? '<span class="tag rcv">接收</span>' :
+                    e.type === 'file_sent' ? '<span class="tag sent">发送</span>' :
+                    '<span class="tag ' + (e.status === 'all_succeeded'?'ok':e.status==='partial'?'partial':'fail') + '">完成</span>';
+    let detail = e.type === 'file_received' ? '来自 ' + e.remote_addr :
+                 e.type === 'file_sent' ? '→ ' + e.server :
+                 e.status === 'all_succeeded' ? '全部成功' : e.status === 'partial' ? '部分成功' : '失败';
+    if (e.size) detail += ' · ' + formatSize(e.size);
+    return '<tr><td>' + fmtTime(e.timestamp) + '</td><td>' + typeTag + '</td><td>' + esc(e.filename || basename(e.file)) + '</td><td style="color:var(--dim)">' + detail + '</td></tr>';
+  }).join('') + '</table>';
+}
+
+async function loadEvents() {
+  const type = document.getElementById('event-filter').value;
+  const url = API + '/events?limit=50&offset=' + (eventPage * 50) + (type ? '&type=' + type : '');
+  try {
+    const data = await fetch(url).then(r => r.json());
+    const tbody = document.getElementById('event-tbody');
+    if (!data.events || !data.events.length) {
+      tbody.innerHTML = '<tr><td colspan="4" class="empty">暂无记录</td></tr>';
+    } else {
+      tbody.innerHTML = data.events.map(e => {
+        const typeTag = e.type === 'file_received' ? '<span class="tag rcv">file_received</span>' :
+                        e.type === 'file_sent' ? '<span class="tag sent">file_sent</span>' :
+                        '<span class="tag ' + (e.status==='all_succeeded'?'ok':e.status==='partial'?'partial':'fail') + '">send_complete</span>';
+        let detail = '';
+        if (e.type === 'file_received') detail = '来自 ' + (e.remote_addr || '?');
+        if (e.type === 'file_sent') detail = '→ ' + (e.server || '?');
+        if (e.type === 'send_complete') detail = (e.status || '?') + (e.reason ? ': ' + e.reason : '');
+        if (e.size) detail += ' · ' + formatSize(e.size);
+        return '<tr><td>' + fmtTime(e.timestamp) + '</td><td>' + typeTag + '</td><td>' + esc(e.filename || basename(e.file)) + '</td><td style="color:var(--dim)">' + detail + '</td></tr>';
+      }).join('');
+    }
+    const totalPages = Math.ceil((data.total || 0) / 50);
+    document.getElementById('event-pager').innerHTML =
+      '<button class="btn" ' + (eventPage === 0 ? 'disabled' : '') + ' onclick="eventPage=0;loadEvents()">首页</button>' +
+      '<button class="btn" ' + (eventPage === 0 ? 'disabled' : '') + ' onclick="eventPage--;loadEvents()">上一页</button>' +
+      '<span>第 ' + (eventPage + 1) + ' / ' + Math.max(totalPages, 1) + ' 页 (共 ' + (data.total || 0) + ' 条)</span>' +
+      '<button class="btn" ' + (eventPage >= totalPages - 1 ? 'disabled' : '') + ' onclick="eventPage++;loadEvents()">下一页</button>';
+  } catch(e) { console.error(e); }
+}
+
+let selectedFiles = new Set();
+
+async function loadFiles() {
+  try {
+    const [files, servers] = await Promise.all([
+      fetch(API + '/files').then(r => r.json()),
+      fetch(API + '/servers').then(r => r.json())
+    ]);
+    const sel = document.getElementById('send-server');
+    const enabledServers = servers.filter(s => s.enabled !== false && s.enabled !== 0);
+    let opts = '<option value="">-- 所有启用服务器 (' + enabledServers.length + ' 台) --</option>';
+    if (enabledServers.length > 0) {
+      opts += '<optgroup label="单台服务器">';
+      opts += enabledServers.map(s => '<option value="' + esc(s.name) + '">' + esc(s.name) + ' (' + esc(s.address) + ':' + s.port + ')</option>').join('');
+      opts += '</optgroup>';
+    } else {
+      opts += '<option disabled>暂无可用服务器</option>';
+    }
+    sel.innerHTML = opts;
+    const tbody = document.getElementById('file-tbody');
+    if (!files.length) {
+      tbody.innerHTML = '<tr><td colspan="4" class="empty">目录为空</td></tr>';
+    } else {
+      tbody.innerHTML = files.map(f => {
+        const checked = selectedFiles.has(f.path) ? ' checked' : '';
+        return '<tr><td><input type="checkbox" value="' + esc(f.path) + '"' + checked + ' onchange="toggleFile(this)"></td><td>' + esc(f.name) + '</td><td>' + formatSize(f.size) + '</td><td>' + fmtTime(f.mod_time) + '</td></tr>';
+      }).join('');
+    }
+    selectedFiles.clear();
+    document.getElementById('select-all').checked = false;
+    document.getElementById('send-result').innerHTML = '';
+  } catch(e) { console.error(e); }
+}
+
+function toggleAll(cb) {
+  document.querySelectorAll('#file-tbody input[type=checkbox]').forEach(chk => {
+    chk.checked = cb.checked;
+    if (cb.checked) selectedFiles.add(chk.value);
+    else selectedFiles.delete(chk.value);
+  });
+}
+
+function toggleFile(cb) {
+  if (cb.checked) selectedFiles.add(cb.value);
+  else selectedFiles.delete(cb.value);
+  document.getElementById('select-all').checked = false;
+}
+
+async function sendFiles() {
+  if (!selectedFiles.size) { toast('请选择文件', 'err'); return; }
+  const server = document.getElementById('send-server').value;
+  const results = [];
+  for (const fp of selectedFiles) {
+    try {
+      const r = await fetch(API + '/send', { method: 'POST', body: JSON.stringify({ file: fp, server }) });
+      const d = await r.json();
+      results.push({ file: basename(fp), ok: r.ok, msg: d.error || '已入队' });
+    } catch(e) {
+      results.push({ file: basename(fp), ok: false, msg: e.message });
+    }
+  }
+  const el = document.getElementById('send-result');
+  el.innerHTML = results.map(r =>
+    '<div style="padding:6px 14px;color:' + (r.ok ? 'var(--green)' : 'var(--red)') + ';font-size:12px">' +
+    (r.ok ? '✓' : '✗') + ' ' + esc(r.file) + ': ' + esc(r.msg) + '</div>'
+  ).join('');
+  if (results.some(r => r.ok)) { selectedFiles.clear(); loadFiles(); }
+}
+
+async function loadSettings() {
+  try {
+    const [cfg, servers] = await Promise.all([
+      fetch(API + '/config').then(r => r.json()),
+      fetch(API + '/servers').then(r => r.json())
+    ]);
+    let html = '';
+    // Scalar fields (non-special)
+    const basicFields = [
+      ['local_port', '本地端口'], ['scan_interval', '扫描间隔'], ['comtrade_path', 'COMTRADE 路径'],
+      ['max_receive_sessions', '最大接收会话'], ['max_send_sessions', '最大发送会话'],
+      ['web_port', 'Web 端口'], ['web_bind', 'Web 绑定地址'],
+      ['event_socket_path', 'IPC Socket 路径'], ['tftp_timeout', 'TFTP 超时'],
+      ['tftp_max_retries', 'TFTP 重试(-1=无限)'], ['tftp_block_size', 'TFTP 块大小'], ['log_path', '日志路径']
+    ];
+    for (const [key, label] of basicFields) {
+      let val = String(cfg[key] || '');
+      html += '<div class="form-row"><label>' + label + '</label><input name="' + key + '" value="' + esc(val) + '"></div>';
+    }
+    // Schedule policy — dropdown
+    const policies = [
+      ['broadcast', '广播 — 同时发送到所有启用的服务器'],
+      ['priority_first', '优先级优先 — 按优先级依次尝试，成功即停'],
+      ['round_robin', '轮询 — 交替选择服务器分担负载']
+    ];
+    html += '<div class="form-row"><label>调度策略</label><select name="schedule_policy">';
+    for (const [v, desc] of policies) {
+      html += '<option value="' + v + '"' + (cfg['schedule_policy'] === v ? ' selected' : '') + '>' + desc + '</option>';
+    }
+    html += '</select></div>';
+    // IsBackup — toggle switch
+    const backupOn = cfg['is_backup'] === 'true';
+    html += '<div class="form-row"><label>备份开关</label><label class="toggle"><input type="checkbox" name="is_backup" value="true"' + (backupOn ? ' checked' : '') + ' onchange="toggleBackup()"><span class="slider"></span></label></div>';
+    // Backup path — shown only when toggle is on
+    html += '<div class="form-row' + (backupOn ? '' : ' hidden') + '" id="backup-path-row"><label>备份路径</label><input name="backup_path" value="' + esc(cfg['backup_path'] || './backups') + '"></div>';
+    // Log output — dropdown + conditional file path
+    const logOut = cfg['log_output'] || 'both';
+    html += '<div class="form-row"><label>日志输出</label><select name="log_output" onchange="toggleLogOutput()">' +
+      '<option value="both"' + (logOut === 'both' ? ' selected' : '') + '>两者 — SQLite + 文件日志</option>' +
+      '<option value="sqlite"' + (logOut === 'sqlite' ? ' selected' : '') + '>仅 SQLite — 事件记录到数据库</option>' +
+      '<option value="file"' + (logOut === 'file' ? ' selected' : '') + '>仅文件 — 事件记录到日志文件</option>' +
+      '</select></div>';
+    html += '<div class="form-row' + (logOut === 'sqlite' ? ' hidden' : '') + '" id="log-file-row"><label>日志文件路径</label><input name="log_file_path" value="' + esc(cfg['log_file_path'] || cfg['log_path'] + '/events.log') + '"></div>';
+    // Servers section with editable name
+    html += '<div class="form-row" style="font-weight:600;color:var(--dim)"><label>服务器列表</label><span style="font-size:11px">名称 / 地址 / 端口 / 启用 / 优先级</span><button class="btn primary" onclick="showAddServer()" style="margin-left:auto;font-size:11px">+ 新增</button></div>';
+    for (const s of servers) {
+      html += '<div class="form-row">' +
+        '<input value="' + esc(s.name) + '" data-server="' + esc(s.name) + '" data-field="name" style="flex:0 0 120px;margin-right:4px" title="服务器名称（可修改）">' +
+        '<input value="' + esc(s.address) + '" data-server="' + esc(s.name) + '" data-field="address" style="flex:1;margin-right:4px">' +
+        '<input value="' + s.port + '" data-server="' + esc(s.name) + '" data-field="port" style="max-width:80px;margin-right:4px">' +
+        '<select data-server="' + esc(s.name) + '" data-field="enabled"><option value="1"' + (s.enabled !== false ? ' selected' : '') + '>启用</option><option value="0"' + (s.enabled === false ? ' selected' : '') + '>禁用</option></select>' +
+        '<input value="' + (s.priority || 0) + '" data-server="' + esc(s.name) + '" data-field="priority" style="max-width:60px;margin-left:4px">' +
+        '<button class="btn" onclick="updateServer(\'' + esc(s.name) + '\')" style="margin-left:8px;font-size:11px">保存</button></div>';
+    }
+    html += '<div class="form-row hidden" id="add-server-row"><input id="new-srv-name" placeholder="名称" style="width:100px">' +
+      '<input id="new-srv-addr" placeholder="地址" style="flex:1;margin-right:4px">' +
+      '<input id="new-srv-port" placeholder="端口" style="max-width:80px;margin-right:4px" value="69">' +
+      '<input id="new-srv-prio" placeholder="优先级" style="max-width:60px;margin-left:4px" value="0">' +
+      '<button class="btn primary" onclick="addServer()" style="margin-left:8px;font-size:11px">保存</button>' +
+      '<button class="btn" onclick="hideAddServer()">取消</button></div>';
+    document.getElementById('settings-form').innerHTML = html;
+  } catch(e) { console.error(e); }
+}
+
+function toggleBackup() {
+  const checked = document.querySelector('input[name="is_backup"]').checked;
+  document.getElementById('backup-path-row').classList.toggle('hidden', !checked);
+}
+function toggleLogOutput() {
+  const val = document.querySelector('select[name="log_output"]').value;
+  document.getElementById('log-file-row').classList.toggle('hidden', val === 'sqlite');
+}
+
+function showAddServer() { document.getElementById('add-server-row').classList.remove('hidden'); }
+function hideAddServer() { document.getElementById('add-server-row').classList.add('hidden'); }
+
+async function addServer() {
+  const name = document.getElementById('new-srv-name').value.trim();
+  const addr = document.getElementById('new-srv-addr').value.trim();
+  const port = parseInt(document.getElementById('new-srv-port').value) || 69;
+  const prio = parseInt(document.getElementById('new-srv-prio').value) || 0;
+  if (!name || !addr) { toast('名称和地址必填', 'err'); return; }
+  try {
+    const r = await fetch(API + '/servers', { method: 'POST', body: JSON.stringify({ name, address: addr, port, enabled: true, priority: prio }) });
+    const d = await r.json();
+    if (r.ok) { toast('服务器已添加', 'ok'); loadSettings(); }
+    else toast('添加失败: ' + (d.error || ''), 'err');
+  } catch(e) { toast('请求失败: ' + e.message, 'err'); }
+}
+
+async function updateServer(oldName) {
+  const row = document.querySelector('input[data-field="name"][data-server="' + CSS.escape(oldName) + '"]');
+  if (!row) { toast('找不到服务器行', 'err'); return; }
+  const parent = row.parentElement;
+  const name = row.value.trim();
+  const addr = parent.querySelector('[data-field="address"]').value.trim();
+  const port = parseInt(parent.querySelector('[data-field="port"]').value) || 69;
+  const enabled = parent.querySelector('[data-field="enabled"]').value === '1';
+  const priority = parseInt(parent.querySelector('[data-field="priority"]').value) || 0;
+  if (!name || !addr) { toast('名称和地址必填', 'err'); return; }
+  try {
+    const r = await fetch(API + '/servers/' + encodeURIComponent(oldName), {
+      method: 'PUT',
+      body: JSON.stringify({ name, address: addr, port, enabled, priority })
+    });
+    const d = await r.json();
+    if (r.ok) { toast('服务器已更新', 'ok'); loadSettings(); }
+    else toast('更新失败: ' + (d.error || ''), 'err');
+  } catch(e) { toast('请求失败: ' + e.message, 'err'); }
+}
+
+async function applySettings() {
+  const updates = {};
+  document.querySelectorAll('#settings-form input[name]').forEach(inp => {
+    let v = inp.value;
+    if (inp.name === 'tftp_max_retries') v = v.replace(/[^0-9-]/g, '');
+    if (inp.type === 'checkbox') v = inp.checked ? 'true' : 'false';
+    updates[inp.name] = v;
+  });
+  // Also capture select elements
+  const sel = document.querySelector('select[name="schedule_policy"]');
+  if (sel) updates['schedule_policy'] = sel.value;
+  const logSel = document.querySelector('select[name="log_output"]');
+  if (logSel) updates['log_output'] = logSel.value;
+  try {
+    const r = await fetch(API + '/config', { method: 'PUT', body: JSON.stringify(updates) });
+    const d = await r.json();
+    if (r.ok) toast('配置已应用', 'ok');
+    else toast('失败: ' + (d.error || ''), 'err');
+  } catch(e) { toast('请求失败: ' + e.message, 'err'); }
+}
+
+async function saveSettings() {
+  try {
+    const r = await fetch(API + '/config/save', { method: 'POST' });
+    const d = await r.json();
+    if (r.ok) toast('已保存到 config.yaml', 'ok');
+    else toast('保存失败: ' + (d.error || ''), 'err');
+  } catch(e) { toast('保存失败: ' + e.message, 'err'); }
+}
+
+function toast(msg, cls) {
+  const el = document.createElement('div');
+  el.className = 'toast ' + cls;
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+function fmtTime(t) { if (!t) return '-'; const d = new Date(t); return d.toLocaleString('sv').replace('T', ' ').slice(0, 19); }
+function formatSize(b) { if (!b) return '0 B'; const u = ['B','KB','MB','GB']; let i = 0; while (b >= 1024 && i < 3) { b /= 1024; i++; } return b.toFixed(i ? 1 : 0) + ' ' + u[i]; }
+function basename(p) { return (p || '').split('/').pop().split('\\').pop(); }
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+loadDashboard();
+refreshTimer = setInterval(loadDashboard, 30000);
+</script>
+</body>
+</html>

@@ -86,7 +86,7 @@ func (s *Scheduler) EnqueueFile(filePath string) {
 	}
 	s.active[filePath] = &task
 	s.sendingFiles[filePath] = true
-	s.processQueue(&task)
+	go s.processQueue(&task)
 }
 
 // NotifyCompleted marks a server as completed for a given file.

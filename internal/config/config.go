@@ -3,7 +3,10 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"os"
+	"path/filepath"
+	"strconv"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -21,6 +24,12 @@ type Config struct {
 	Log                LogConfig     `yaml:"log"`
 	Servers            []ServerEntry `yaml:"servers"`
 	SchedulePolicy     string        `yaml:"schedule_policy"`
+	EventSocketPath    string        `yaml:"event_socket_path"`
+	WebEnabled         *bool         `yaml:"web_enabled"` // nil or true = enabled; false = disabled
+	WebPort            int           `yaml:"web_port"`
+	WebBind            string        `yaml:"web_bind"`
+	DBPath             string        `yaml:"db_path"`
+	LogOutput          string        `yaml:"log_output"`
 	TFTP               TFTPConfig    `yaml:"tftp"`
 }
 
@@ -34,9 +43,9 @@ type LogConfig struct {
 type ServerEntry struct {
 	Name     string `yaml:"name"`
 	Address  string `yaml:"address"`
-	Port     uint16 `yaml:"port"`
+	Port     uint16 `yaml:"port,omitempty"`
 	Enabled  bool   `yaml:"enabled"`
-	Priority int    `yaml:"priority"`
+	Priority int    `yaml:"priority,omitempty"`
 }
 
 type TFTPConfig struct {
@@ -57,7 +66,23 @@ func Load(path string) (*Config, error) {
 	}
 
 	applyDefaults(cfg)
+	normalizeServers(cfg)
 	return cfg, nil
+}
+
+// normalizeServers splits legacy "address:port" format into separate fields.
+func normalizeServers(cfg *Config) {
+	for i := range cfg.Servers {
+		if cfg.Servers[i].Port == 0 {
+			host, portStr, err := net.SplitHostPort(cfg.Servers[i].Address)
+			if err == nil {
+				cfg.Servers[i].Address = host
+				if p, e := strconv.Atoi(portStr); e == nil {
+					cfg.Servers[i].Port = uint16(p)
+				}
+			}
+		}
+	}
 }
 
 func applyDefaults(cfg *Config) {
@@ -83,10 +108,25 @@ func applyDefaults(cfg *Config) {
 		cfg.TFTP.Timeout = 2 * time.Second
 	}
 	if cfg.TFTP.MaxRetries == 0 {
-		cfg.TFTP.MaxRetries = 5
+		cfg.TFTP.MaxRetries = 5 // default; use -1 for infinite
 	}
 	if cfg.TFTP.BlockSize == 0 {
 		cfg.TFTP.BlockSize = 512
+	}
+	if cfg.WebPort == 0 {
+		cfg.WebPort = 8080
+	}
+	if cfg.WebBind == "" {
+		cfg.WebBind = "127.0.0.1"
+	}
+	if cfg.DBPath == "" {
+		cfg.DBPath = filepath.Join(cfg.LogPath, "tftpclient.db")
+	}
+	if cfg.LogOutput == "" {
+		cfg.LogOutput = "both"
+	}
+	if cfg.BackupPath == "" && cfg.IsBackup {
+		cfg.BackupPath = "./backups"
 	}
 }
 

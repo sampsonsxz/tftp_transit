@@ -1,13 +1,33 @@
 local_port: 6669
 scan_interval: 5s
 comtrade_path: /int/
+is_backup: false
+backup_path: ""
+log_path: ""
 max_receive_sessions: 10
 max_send_sessions: 5
-schedule_policy: broadcast
-tftp:
-  timeout: 2s
-  max_retries: 5
-  block_size: 512
+log:
+    console_level: ""
+    file_level: ""
+    max_size_mb: 5
+    max_backups: 3
 servers:
-  - name: primary
-    address: "192.168.1.100:69"
+    - name: platform
+      address: 192.168.152.1
+      port: 69
+      enabled: false
+    - name: primary
+      address: 192.168.1.100
+      port: 69
+      enabled: false
+schedule_policy: broadcast
+event_socket_path: /var/run/tftpclient
+# web_enabled: true   # 默认开启；设为 false 禁用 Web 管理界面（仅 YAML 控制）
+web_port: 8080
+web_bind: 0.0.0.0
+db_path: tftpclient.db
+log_output: both
+tftp:
+    timeout: 2s
+    max_retries: 5
+    block_size: 512
